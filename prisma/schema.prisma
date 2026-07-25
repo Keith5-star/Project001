@@ -1,0 +1,104 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         String   @default("CUSTOMER") // "ADMIN" or "CUSTOMER" (SQLite compatibility, or we can use Prisma enums which map to text in SQLite)
+  createdAt    DateTime @default(now())
+  orders       Order[]
+}
+
+model Category {
+  id          String     @id @default(cuid())
+  name        String     // e.g. "Business Card", "Certificate"
+  slug        String     @unique
+  description String?
+  templates   Template[]
+  createdAt   DateTime   @default(now())
+}
+
+model Template {
+  id               String          @id @default(cuid())
+  name             String
+  categoryId       String
+  category         Category        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  psdFileUrl       String          // storage path to the source .psd
+  previewImageUrl  String?
+  status           String          @default("ACTIVE") // "ACTIVE" or "INACTIVE"
+  allowPsdDownload Boolean         @default(false)
+  fields           TemplateField[]
+  orders           Order[]
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+}
+
+model AppSettings {
+  id                 String   @id @default("default")
+  stripeEnabled      Boolean  @default(false)
+  stripeKey          String?
+  flutterwaveEnabled Boolean  @default(false)
+  flutterwaveKey     String?
+  coinbaseEnabled    Boolean  @default(false)
+  coinbaseKey        String?
+  updatedAt          DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  details   String?
+  createdAt DateTime @default(now())
+}
+
+model TemplateField {
+  id           String    @id @default(cuid())
+  templateId   String
+  template     Template  @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  label        String    // e.g. "Full Name"
+  psdLayerName String    // e.g. "NAME_TEXT" — must match a layer in the PSD
+  fieldType    String    // "TEXT", "DATE", "IMAGE_UPLOAD"
+  required     Boolean   @default(true)
+  sortOrder    Int       @default(0)
+}
+
+model Order {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  templateId      String
+  template        Template @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  submittedData   String   // JSON string containing { psdLayerName: value } map (using string to ensure database portability or Prisma Json)
+  status          String   @default("PENDING") // "PENDING", "PROCESSING", "READY_FOR_REVIEW", "APPROVED", "DELIVERED", "CANCELLED"
+  generatedPngUrl String?
+  generatedJpgUrl String?
+  generatedPdfUrl String?
+  generatedPsdUrl String?  // only if admin allows editable-PSD download for this template
+  isPaid          Boolean  @default(false)
+  payment         Payment?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Payment {
+  id          String   @id @default(cuid())
+  orderId     String   @unique
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amount      Float    // SQLite compatibility: Float instead of Decimal
+  currency    String   @default("USD")
+  method      String   // "CARD", "MOBILE_MONEY", "CRYPTO"
+  providerRef String?  // provider's transaction id
+  status      String   @default("PENDING") // "PENDING", "SUCCEEDED", "FAILED", "REFUNDED"
+  createdAt   DateTime @default(now())
+}
